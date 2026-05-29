@@ -361,10 +361,53 @@ class StaticSiteGenerator
     $content = str_replace($jsonOriginalBaseUrl . '\\/', $jsonBaseUrl . '\\/', $content);
     $content = str_replace($jsonOriginalBaseUrl, $jsonBaseUrl ?: '\\/', $content);
     $content = str_replace('https&#x3A;&#x2F;&#x2F;jr-ssg-base-url&#x2F;', $baseUrl, $content);
+    $content = $this->_addTrailingSlashToCanonical($content, $path, $baseUrl);
 
     F::write($path, $content);
 
     $this->_fileList = array_unique(array_merge($this->_fileList, [$path]));
+  }
+
+  protected function _addTrailingSlashToCanonical(string $content, string $path, string $baseUrl): string
+  {
+    if ($this->_indexFileName !== 'index.html') {
+      return $content;
+    }
+
+    $relativePath = ltrim(str_replace($this->_outputFolder, '', $path), '/');
+
+    if (!str_ends_with($relativePath, '/index.html')) {
+      return $content;
+    }
+
+    $relativeUrl = substr($relativePath, 0, -strlen('/index.html'));
+    $canonicalUrl = rtrim($baseUrl, '/');
+
+    if ($relativeUrl !== '') {
+      $canonicalUrl .= '/' . trim($relativeUrl, '/');
+    }
+
+    $canonicalUrl .= '/';
+
+    return preg_replace_callback(
+      '/<link\b(?=[^>]*\brel=(["\'])canonical\1)(?=[^>]*\bhref=(["\'])(.*?)\2)[^>]*>/i',
+      function ($matches) use ($canonicalUrl) {
+        $href = $matches[3];
+        $path = parse_url($href, PHP_URL_PATH) ?: '';
+
+        if (pathinfo($path, PATHINFO_EXTENSION) !== '' || rtrim($href, '/') !== rtrim($canonicalUrl, '/')) {
+          return $matches[0];
+        }
+
+        return preg_replace(
+          '/\bhref=(["\']).*?\1/i',
+          'href=' . $matches[2] . $canonicalUrl . $matches[2],
+          $matches[0],
+          1
+        ) ?? $matches[0];
+      },
+      $content
+    ) ?? $content;
   }
 
   public function copyFiles(?string $folder = null)
